@@ -1,0 +1,17 @@
+# UERANSIM: simulador de gNB y UE a nivel NGAP/NAS (sin radio).
+# Se usa como atacante de senalizacion contra el Open5GS del laboratorio.
+# Fuente: https://github.com/aligungr/UERANSIM
+#
+# Construir:
+#   docker build -t local/ueransim:latest -f escenarios/06-senalizacion/Dockerfile.ueransim escenarios/06-senalizacion
+FROM ubuntu:22.04
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git gcc g++ make cmake libsctp-dev lksctp-tools \
+        iproute2 iputils-ping ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN git clone https://github.com/aligungr/UERANSIM /ueransim \
+    && cd /ueransim && make
+
+WORKDIR /ueransim

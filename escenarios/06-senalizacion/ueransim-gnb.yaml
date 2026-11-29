@@ -1,0 +1,23 @@
+# gNB simulado de UERANSIM para el laboratorio (PLMN 999/70, AMF del Open5GS).
+# El gNB habla NGAP (N2) directo con el AMF, sin radio. Convive con la CU-CP de
+# srsRAN en el mismo AMF (el AMF admite varios gNB).
+mcc: '999'          # MCC del laboratorio
+mnc: '70'           # MNC del laboratorio
+nci: '0x000000010'  # Cell Identity
+idLength: 32
+tac: 1              # igual que el TAC del AMF
+
+# IP propia del contenedor gNB en la red del laboratorio (oran_5g_net)
+linkIp: 10.0.0.41
+ngapIp: 10.0.0.41
+gtpIp: 10.0.0.41
+
+# AMF del Open5GS (interfaz NGAP)
+amfConfigs:
+  - address: 10.0.0.18
+    port: 38412
+
+slices:
+  - sst: 1
+
+ignoreStreamIds: true
