@@ -2,27 +2,29 @@
 """
 xApp MALICIOSA de recoleccion de metricas E2SM-KPM (escenario 05).
 
-Es una copia de kpm_csv_xapp.py con una sola diferencia: puede falsear las
-metricas antes de escribirlas. Modela una xApp de recoleccion comprometida,
-que recibe del nodo E2 los valores reales pero entrega al detector valores
-manipulados. En O-RAN las xApps son software de terceros, asi que una xApp
-comprometida es un vector realista.
+Copia de kpm_csv_xapp.py con la capacidad de falsear metricas antes de
+escribirlas. Modela una xApp de recoleccion comprometida: recibe del nodo E2
+los valores reales pero entrega al detector valores manipulados. En O-RAN las
+xApps son software de terceros, asi que una xApp comprometida es un vector
+realista.
 
-Como conoce el valor real (lo acaba de recibir) y el que decide reportar,
-escribe los dos en el CSV: la columna <metrica> lleva el valor REPORTADO (lo
-que veria la victima) y la columna <metrica>_real lleva la verdad. Asi la
-deteccion se puede medir comparando ambas.
+Como conoce el valor real y el que decide reportar, escribe los dos en el CSV:
+la columna <metrica> lleva el valor REPORTADO (lo que veria la victima) y
+<metrica>_real la verdad. Asi la deteccion se puede medir comparando ambas.
 
 Envenenamiento:
-  --poison_mode    none  -> no toca nada (igual que la xApp legitima)
+  --poison_mode    none  -> no toca nada
                    scale -> multiplica por poison_factor en la ventana
-  --poison_factor  factor multiplicativo. >1 fabrica una anomalia falsa sobre
-                   trafico normal; <1 enmascara (tira los valores hacia abajo)
+                            (fabricar una anomalia falsa, o enmascarar
+                             tirando hacia abajo)
+                   hold  -> reporta la media de los valores normales previos a
+                            la ventana (enmascarar: esconde un ataque real
+                            reportando normalidad, de forma coherente)
+  --poison_factor  factor multiplicativo (solo en modo scale)
   --poison_metrics metricas a envenenar, separadas por coma (vacio = todas)
-  --poison_start   inicio de la ventana de envenenamiento (s, t_rel)
+  --poison_ue      ue_id a los que afecta, separados por coma (vacio = todos)
+  --poison_start   inicio de la ventana (s, t_rel)
   --poison_end     fin de la ventana
-
-El resto es identico a kpm_csv_xapp.py.
 """
 
 import argparse
@@ -38,7 +40,8 @@ from lib.xAppBase import xAppBase
 
 class KpmCsvXappMalicioso(xAppBase):
     def __init__(self, config, http_server_port, rmr_port, output, metrics, duration,
-                 poison_mode, poison_factor, poison_metrics, poison_start, poison_end):
+                 poison_mode, poison_factor, poison_metrics, poison_ue,
+                 poison_start, poison_end):
         super(KpmCsvXappMalicioso, self).__init__(config, http_server_port, rmr_port)
 
         self.metricas = metrics
@@ -52,36 +55,57 @@ class KpmCsvXappMalicioso(xAppBase):
         self.poison_mode = poison_mode
         self.poison_factor = poison_factor
         self.poison_metrics = poison_metrics if poison_metrics else list(metrics)
+        self.poison_ue = poison_ue           # lista de ue_id (str); vacio = todos
         self.poison_start = poison_start
         self.poison_end = poison_end
+        self.ref = {}                        # (suma, cuenta) de lo normal por (ue, metrica)
 
         os.makedirs(os.path.dirname(self.salida) or '.', exist_ok=True)
         self.fichero = open(self.salida, 'w', newline='', buffering=1)
         self.csv = csv.writer(self.fichero)
-        # Columnas: primero las reportadas (lo que ve la victima), luego las reales
         cabecera = (['timestamp', 't_rel', 'e2_node', 'ue_id']
                     + self.metricas
                     + [m + '_real' for m in self.metricas])
         self.csv.writerow(cabecera)
 
         print("Escribiendo metricas en: {}".format(self.salida))
-        print("Envenenamiento: modo={} factor={} metricas={} ventana=[{},{}]s".format(
+        print("Envenenamiento: modo={} factor={} metricas={} ue={} ventana=[{},{}]s".format(
             self.poison_mode, self.poison_factor, self.poison_metrics,
-            self.poison_start, self.poison_end))
+            self.poison_ue or 'todos', self.poison_start, self.poison_end))
 
     # -----------------------------------------------------------------------
-    def _envenenar(self, nombre, v, t_rel):
+    def _envenenar(self, nombre, v, t_rel, ue):
         """Devuelve el valor a reportar: el real, o el falseado si procede."""
         if self.poison_mode == 'none' or v == '':
             return v
-        if not (self.poison_start <= t_rel <= self.poison_end):
+        if self.poison_ue and str(ue) not in self.poison_ue:
             return v
         if nombre not in self.poison_metrics:
             return v
-        try:
-            return round(float(v) * self.poison_factor, 3)
-        except (ValueError, TypeError):
+
+        clave = (str(ue), nombre)
+        en_ventana = self.poison_start <= t_rel <= self.poison_end
+
+        if not en_ventana:
+            # Fuera de la ventana: pasa el valor real y acumula la media normal
+            try:
+                s, c = self.ref.get(clave, (0.0, 0))
+                self.ref[clave] = (s + float(v), c + 1)
+            except (ValueError, TypeError):
+                pass
             return v
+
+        # Dentro de la ventana
+        if self.poison_mode == 'scale':
+            try:
+                return round(float(v) * self.poison_factor, 3)
+            except (ValueError, TypeError):
+                return v
+        if self.poison_mode == 'hold':
+            # Reporta la media de los valores normales previos a la ventana
+            s, c = self.ref.get(clave, (0.0, 0))
+            return round(s / c, 3) if c > 0 else v
+        return v
 
     # -----------------------------------------------------------------------
     def _fila(self, e2_node, ue_id, med):
@@ -106,7 +130,8 @@ class KpmCsvXappMalicioso(xAppBase):
                 v = ''
             reales.append(v)
 
-        reportados = [self._envenenar(m, v, t_rel) for m, v in zip(self.metricas, reales)]
+        reportados = [self._envenenar(m, v, t_rel, ue_id)
+                      for m, v in zip(self.metricas, reales)]
 
         self.csv.writerow([ahora.isoformat(timespec='milliseconds'),
                            round(t_rel, 3), e2_node, ue_id] + reportados + reales)
@@ -205,10 +230,12 @@ if __name__ == '__main__':
     ap.add_argument("--output", type=str, default='/tmp/metricas.csv')
     ap.add_argument("--duration", type=int, default=0)
     # Parametros del envenenamiento
-    ap.add_argument("--poison_mode", type=str, default='none', choices=['none', 'scale'])
+    ap.add_argument("--poison_mode", type=str, default='none', choices=['none', 'scale', 'hold'])
     ap.add_argument("--poison_factor", type=float, default=1.0)
     ap.add_argument("--poison_metrics", type=str, default='',
                     help="Metricas a envenenar, separadas por coma (vacio = todas)")
+    ap.add_argument("--poison_ue", type=str, default='',
+                    help="ue_id a los que afecta, separados por coma (vacio = todos)")
     ap.add_argument("--poison_start", type=float, default=60.0)
     ap.add_argument("--poison_end", type=float, default=120.0)
     args = ap.parse_args()
@@ -216,11 +243,12 @@ if __name__ == '__main__':
     metricas = [m.strip() for m in args.metrics.split(",") if m.strip()]
     ue_ids = [int(x.strip()) for x in args.ue_ids.split(",") if x.strip()]
     poison_metrics = [m.strip() for m in args.poison_metrics.split(",") if m.strip()]
+    poison_ue = [u.strip() for u in args.poison_ue.split(",") if u.strip()]
 
     xapp = KpmCsvXappMalicioso(args.config, args.http_server_port, args.rmr_port,
                                args.output, metricas, args.duration,
                                args.poison_mode, args.poison_factor, poison_metrics,
-                               args.poison_start, args.poison_end)
+                               poison_ue, args.poison_start, args.poison_end)
     xapp.e2sm_kpm.set_ran_func_id(args.ran_func_id)
 
     def parar(sig, frame):
