@@ -51,6 +51,16 @@ Configuracion por variables de entorno:
   SLOW_DOWN      factor de ralentizacion          (1 = tiempo real)
   JAM_CTRL       fichero con el nivel de ruido    (/tmp/jam_nivel)
   JAM_SEED       semilla base del ruido           (0)
+  RUIDO_FONDO    suelo de ruido ambiental, siempre activo (0.0)
+
+SUELO DE RUIDO DE FONDO (ambiental, no es un ataque)
+----------------------------------------------------
+RUIDO_FONDO fija un nivel de ruido bajo y constante en la bajada, presente en
+todas las sesiones, atacadas o no. No modela un ataque sino la imperfeccion
+natural del canal radio: con el, la SINR en el receptor es finita y realista en
+lugar de perfecta. Es independiente del jamming: el nivel de ataque del fichero
+JAM_CTRL se suma en potencia sobre este suelo. Con RUIDO_FONDO=0 el broker se
+comporta como antes.
 """
 
 import os
@@ -84,6 +94,8 @@ class BrokerMultiUE(gr.top_block):
         ritmo = samp_rate / slow_down
 
         jam_seed = int(os.environ.get("JAM_SEED", "0"))
+        ruido_fondo = float(os.environ.get("RUIDO_FONDO", "0.0"))
+        self.ruido_fondo = ruido_fondo
 
         n = len(ue_addrs)
         if not (len(ue_tx) == len(ue_rx) == len(ue_gains) == n):
@@ -100,7 +112,8 @@ class BrokerMultiUE(gr.top_block):
             print(f"  UE{i+1}: recibe UL de tcp://{ue_addrs[i]}:{ue_tx[i]}")
             print(f"        sirve  DL en tcp://*:{ue_rx[i]}  "
                   f"(ganancia {ue_gains[i]})")
-        print(f"  Jamming DL: ruido controlado por fichero, amplitud inicial 0")
+        print(f"  Suelo de ruido de fondo (ambiental): amplitud {ruido_fondo}")
+        print(f"  Jamming DL: ruido de ataque por fichero, sumado sobre el suelo")
 
         tam = gr.sizeof_gr_complex
 
@@ -115,7 +128,7 @@ class BrokerMultiUE(gr.top_block):
         for i in range(n):
             gan = blocks.multiply_const_cc(ue_gains[i])
             mezcla = blocks.add_vcc(1)
-            ruido = analog.noise_source_c(analog.GR_GAUSSIAN, 0.0, jam_seed + i)
+            ruido = analog.noise_source_c(analog.GR_GAUSSIAN, ruido_fondo, jam_seed + i)
             thr = blocks.throttle(tam, ritmo, True)
             destino = zeromq.rep_sink(tam, 1, f"tcp://*:{ue_rx[i]}", 100, False, -1)
             self.connect(dl_origen, gan, (mezcla, 0))
@@ -142,9 +155,13 @@ class BrokerMultiUE(gr.top_block):
         self.ul_thr = ul_thr
 
 
-def vigilar_jam(fuentes, ctrl_path, intervalo=0.2):
-    """Lee el nivel de ruido del fichero de control y lo aplica en caliente.
+def vigilar_jam(fuentes, ctrl_path, ruido_fondo=0.0, intervalo=0.2):
+    """Lee el nivel de ataque del fichero de control y lo aplica en caliente.
 
+    El nivel del fichero (el ataque de jamming) se suma en potencia al suelo de
+    ruido de fondo, que siempre esta presente: amplitud = sqrt(fondo^2 + jam^2).
+    Asi, con jam=0 queda solo el suelo ambiental, y el jamming se apila encima
+    sin alterar su calibracion (para un suelo pequeno, sqrt(fondo^2+jam^2)~=jam).
     Un valor ausente, ilegible o no numerico se trata como 0 (sin ataque).
     Solo actua cuando el nivel cambia, para no tocar los bloques en cada vuelta.
     """
@@ -152,13 +169,15 @@ def vigilar_jam(fuentes, ctrl_path, intervalo=0.2):
     while True:
         try:
             with open(ctrl_path) as f:
-                amp = float(f.read().strip())
+                jam = float(f.read().strip())
         except (FileNotFoundError, ValueError, OSError):
-            amp = 0.0
+            jam = 0.0
+        amp = (ruido_fondo ** 2 + jam ** 2) ** 0.5
         if amp != ultimo:
             for s in fuentes:
                 s.set_amplitude(amp)
-            print(f"[jam] nivel de ruido en la bajada -> {amp}", flush=True)
+            print(f"[jam] ruido en la bajada -> {amp:.6f} "
+                  f"(fondo {ruido_fondo}, ataque {jam})", flush=True)
             ultimo = amp
         time.sleep(intervalo)
 
@@ -168,7 +187,7 @@ def main():
     ctrl = os.environ.get("JAM_CTRL", "/tmp/jam_nivel")
 
     hilo = threading.Thread(target=vigilar_jam,
-                            args=(tb.jam_fuentes, ctrl), daemon=True)
+                            args=(tb.jam_fuentes, ctrl, tb.ruido_fondo), daemon=True)
     hilo.start()
 
     def parar(sig, frame):

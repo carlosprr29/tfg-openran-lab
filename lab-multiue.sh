@@ -145,6 +145,7 @@ docker run -d --name ue-broker \
     -e DU_ADDR=10.0.0.24 -e DU_TX_PORT=2000 -e DU_RX_PORT=2001 \
     -e UE_ADDRS="$ADDRS" -e UE_TX_PORTS="$TXP" -e UE_RX_PORTS="$RXP" \
     -e UE_GAINS="$GAINS" -e SAMP_RATE=23.04e6 \
+    -e RUIDO_FONDO="${RUIDO_FONDO:-0.0}" \
     local/ue-broker:latest >/dev/null 2>&1
 sleep 60
 
