@@ -24,10 +24,7 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."   # raiz del proyecto
 
-VERDE='\033[0;32m'; AMAR='\033[1;33m'; ROJO='\033[0;31m'; NC='\033[0m'
-ok()   { echo -e "${VERDE}[OK]${NC} $1"; }
-avis() { echo -e "${AMAR}[AVISO]${NC} $1"; }
-err()  { echo -e "${ROJO}[FALLO]${NC} $1"; }
+source escenarios/_comun.sh
 
 DUR="${1:-180}"
 INTERVALO="${2:-20}"            # segundos entre reinicios de cada atacante
@@ -91,31 +88,14 @@ sleep 2
 ok "Servidor de trafico en marcha"
 
 # --- Interfaz E2 y xApp (metricas de RAN, para probar el hueco de cobertura) -
-e2_conectados() {
-    docker exec ric_e2mgr curl -s http://localhost:3800/v1/nodeb/states 2>/dev/null \
-        | grep -o '"connectionStatus":"CONNECTED"' | wc -l
-}
 METRICAS_OK=0
 if docker ps --format '{{.Names}}' | grep -q '^ric_e2mgr$'; then
-    echo ">> Esperando a que el E2 de la DU conecte con el RIC (sin tocar la DU)"
-    esperado=0
-    while [ "$(e2_conectados)" -lt 2 ] && [ "$esperado" -lt 90 ]; do
-        sleep 10; esperado=$((esperado + 10))
-    done
-    if [ "$(e2_conectados)" -lt 2 ]; then
-        avis "E2 sin conectar tras ${esperado}s; reiniciando e2term (lado RIC)"
-        (cd oran-sc-ric && docker compose restart e2term >/dev/null 2>&1)
-        esperado=0
-        while [ "$(e2_conectados)" -lt 2 ] && [ "$esperado" -lt 120 ]; do
-            sleep 10; esperado=$((esperado + 10))
-        done
-    fi
+    espera_e2 2 90
     if [ "$(e2_conectados)" -ge 2 ]; then
-        E2_NODO=$(docker exec ric_e2mgr curl -s http://localhost:3800/v1/nodeb/states 2>/dev/null \
-            | grep -oE '"inventoryName":"gnbd_[^"]*"' | head -1 | sed 's/.*:"//;s/"//')
+        E2_NODO=$(e2_nombre_nodo)
         cp xapp_ai/kpm_csv_xapp.py oran-sc-ric/xApps/python/ 2>/dev/null
         chmod +x oran-sc-ric/xApps/python/kpm_csv_xapp.py 2>/dev/null
-        ok "Nodo E2: $E2_NODO (conecto tras ${esperado}s)"
+        ok "Nodo E2: $E2_NODO"
         METRICAS_OK=1
     else
         avis "El E2 no conecto; sesion sin metricas de RAN"

@@ -26,10 +26,7 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."   # raiz del proyecto
 
-VERDE='\033[0;32m'; AMAR='\033[1;33m'; ROJO='\033[0;31m'; NC='\033[0m'
-ok()   { echo -e "${VERDE}[OK]${NC} $1"; }
-avis() { echo -e "${AMAR}[AVISO]${NC} $1"; }
-err()  { echo -e "${ROJO}[FALLO]${NC} $1"; }
+source escenarios/_comun.sh
 
 DUR="${1:-180}"
 CAUDAL_ATAQUE="${2:-5M}"   # intensidad del ataque (caudal de la rafaga de UE3)
@@ -93,21 +90,11 @@ sleep 3
 ok "Servidor de trafico en marcha"
 
 # --- Interfaz E2 ------------------------------------------------------------
-e2_conectados() {
-    docker exec ric_e2mgr curl -s http://localhost:3800/v1/nodeb/states 2>/dev/null \
-        | grep -o '"connectionStatus":"CONNECTED"' | wc -l
-}
 METRICAS_OK=0
 if docker ps --format '{{.Names}}' | grep -q '^ric_e2mgr$'; then
-    for intento in 1 2 3; do
-        [ "$(e2_conectados)" -ge 2 ] && break
-        avis "Nodos E2 desconectados (intento $intento/3); reiniciando e2term y DU"
-        (cd oran-sc-ric && docker compose restart e2term >/dev/null 2>&1); sleep 30
-        $C restart ocudu-du >/dev/null 2>&1; sleep 80
-    done
+    espera_e2 2 90
     if [ "$(e2_conectados)" -ge 2 ]; then
-        E2_NODO=$(docker exec ric_e2mgr curl -s http://localhost:3800/v1/nodeb/states 2>/dev/null \
-            | grep -oE '"inventoryName":"gnbd_[^"]*"' | head -1 | sed 's/.*:"//;s/"//')
+        E2_NODO=$(e2_nombre_nodo)
         cp xapp_ai/kpm_csv_xapp.py oran-sc-ric/xApps/python/ 2>/dev/null
         chmod +x oran-sc-ric/xApps/python/kpm_csv_xapp.py 2>/dev/null
         ok "Nodo E2: $E2_NODO"

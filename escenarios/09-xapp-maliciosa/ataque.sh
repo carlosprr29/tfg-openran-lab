@@ -20,10 +20,7 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-VERDE='\033[0;32m'; AMAR='\033[1;33m'; ROJO='\033[0;31m'; NC='\033[0m'
-ok()   { echo -e "${VERDE}[OK]${NC} $1"; }
-avis() { echo -e "${AMAR}[AVISO]${NC} $1"; }
-err()  { echo -e "${ROJO}[FALLO]${NC} $1"; }
+source escenarios/_comun.sh
 
 DUR="${1:-180}"
 NUM_SUBS="${2:-20}"
@@ -60,18 +57,9 @@ docker ps --format '{{.Names}}' | grep -q '^python_xapp_runner$' && RIC_CTRS="$R
 echo "   Vigilando: $RIC_CTRS"
 
 # --- Interfaz E2 (espera paciente, sin reiniciar la DU) ---------------------
-e2_conectados() { docker exec ric_e2mgr curl -s http://localhost:3800/v1/nodeb/states 2>/dev/null | grep -o '"connectionStatus":"CONNECTED"' | wc -l; }
-echo ">> Esperando a que el E2 de la DU conecte con el RIC"
-esperado=0
-while [ "$(e2_conectados)" -lt 2 ] && [ "$esperado" -lt 90 ]; do sleep 10; esperado=$((esperado + 10)); done
-if [ "$(e2_conectados)" -lt 2 ]; then
-    avis "E2 sin conectar; reiniciando e2term (lado RIC, no toca los terminales)"
-    (cd oran-sc-ric && docker compose restart e2term >/dev/null 2>&1)
-    esperado=0
-    while [ "$(e2_conectados)" -lt 2 ] && [ "$esperado" -lt 120 ]; do sleep 10; esperado=$((esperado + 10)); done
-fi
+espera_e2 2 90
 [ "$(e2_conectados)" -ge 2 ] || { err "El E2 no conecto; sin el no hay suscripciones que abusar."; exit 1; }
-E2_NODO=$(docker exec ric_e2mgr curl -s http://localhost:3800/v1/nodeb/states 2>/dev/null | grep -oE '"inventoryName":"gnbd_[^"]*"' | head -1 | sed 's/.*:"//;s/"//')
+E2_NODO=$(e2_nombre_nodo)
 ok "Nodo E2: $E2_NODO"
 
 # --- Desplegar las xApps (legitima y maliciosa) -----------------------------

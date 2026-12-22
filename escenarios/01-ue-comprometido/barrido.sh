@@ -16,7 +16,7 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-VERDE='\033[0;32m'; AMAR='\033[1;33m'; NC='\033[0m'
+source escenarios/_comun.sh
 DUR="${1:-180}"
 
 # De mas fuerte (evidente) a mas suave (cercano a lo normal, ~50-100K).

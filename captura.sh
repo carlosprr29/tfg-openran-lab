@@ -344,7 +344,7 @@ if [ -s "$SESION/metricas.csv" ]; then
         echo ""
         echo "## Metricas recogidas por E2"
         echo ""
-        echo "Fichero: \`metricas.csv\` — una fila por terminal y periodo de informe."
+        echo "Fichero: \`metricas.csv\` - una fila por terminal y periodo de informe."
         echo ""
         echo "Columnas: timestamp, t_rel, e2_node, ue_id, y una por metrica:"
         echo ""

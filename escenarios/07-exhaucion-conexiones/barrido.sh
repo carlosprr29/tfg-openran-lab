@@ -15,8 +15,7 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-VERDE='\033[0;32m'; AMAR='\033[1;33m'; ROJO='\033[0;31m'; NC='\033[0m'
-ok(){ echo -e "${VERDE}[OK]${NC} $1"; }; avis(){ echo -e "${AMAR}[AVISO]${NC} $1"; }; err(){ echo -e "${ROJO}[FALLO]${NC} $1"; }
+source escenarios/_comun.sh
 
 NIVELES="${1:-5 10 13 15 20 30 50}"
 SERVIDOR="10.0.0.60"

@@ -76,7 +76,7 @@ def graficar(sesion):
     # Caudal de subida
     if 'DRB.UEThpUl' in df.columns:
         fig, ax = plt.subplots()
-        _linea(ax, df, 'DRB.UEThpUl', f'Caudal de subida — perfil {perfil}', 'Caudal (unidades E2)')
+        _linea(ax, df, 'DRB.UEThpUl', f'Caudal de subida - perfil {perfil}', 'Caudal (unidades E2)')
         fig.tight_layout(); fig.savefig(os.path.join(out, 'caudal_subida.png')); plt.close(fig)
 
     # Retardo UL y DL
@@ -87,13 +87,13 @@ def graficar(sesion):
             axes = [axes]
         tit = {'DRB.RlcDelayUl': 'Retardo de subida', 'DRB.RlcSduDelayDl': 'Retardo de bajada'}
         for ax, col in zip(axes, cols_ret):
-            _linea(ax, df, col, f'{tit[col]} — {perfil}', 'Retardo (ms)')
+            _linea(ax, df, col, f'{tit[col]} - {perfil}', 'Retardo (ms)')
         fig.tight_layout(); fig.savefig(os.path.join(out, 'retardo.png')); plt.close(fig)
 
     # Volumen de subida
     if 'DRB.RlcSduTransmittedVolumeUL' in df.columns:
         fig, ax = plt.subplots()
-        _linea(ax, df, 'DRB.RlcSduTransmittedVolumeUL', f'Volumen de subida — perfil {perfil}', 'Volumen (unidades E2)')
+        _linea(ax, df, 'DRB.RlcSduTransmittedVolumeUL', f'Volumen de subida - perfil {perfil}', 'Volumen (unidades E2)')
         fig.tight_layout(); fig.savefig(os.path.join(out, 'volumen.png')); plt.close(fig)
 
     # Numero de muestras por terminal (actividad)
@@ -101,7 +101,7 @@ def graficar(sesion):
     conteo = df.groupby('ue_id').size()
     ax.bar([NOMBRE.get(u, f'UE{u}') for u in conteo.index],
            conteo.values, color=[COLOR.get(u, 'gray') for u in conteo.index])
-    ax.set_title(f'Muestras recibidas por terminal — {perfil}')
+    ax.set_title(f'Muestras recibidas por terminal - {perfil}')
     ax.set_ylabel('Número de muestras')
     fig.tight_layout(); fig.savefig(os.path.join(out, 'muestras.png')); plt.close(fig)
 
@@ -181,7 +181,7 @@ def panel_perfiles(col, titulo_metrica, ylabel):
     for ax in axes[2:]:
         ax.set_xlabel('Tiempo (s)')
 
-    fig.suptitle(f'{titulo_metrica} — comparacion entre perfiles', fontsize=14, y=0.995)
+    fig.suptitle(f'{titulo_metrica} - comparacion entre perfiles', fontsize=14, y=0.995)
     fig.tight_layout()
     if hay_datos:
         nombre = f'panel_{col.replace(".", "_")}.png'
@@ -206,7 +206,7 @@ def _panel_muestras():
                conteo.values, color=[COLOR.get(u, 'gray') for u in conteo.index])
         ax.set_title(TITULO_PERFIL[perfil])
         ax.set_ylabel('Muestras')
-    fig.suptitle('Muestras recibidas por terminal — comparacion entre perfiles', fontsize=14)
+    fig.suptitle('Muestras recibidas por terminal - comparacion entre perfiles', fontsize=14)
     fig.tight_layout()
     fig.savefig(os.path.join(out, 'panel_muestras.png'))
     print(f"  -> {out}/panel_muestras.png")
