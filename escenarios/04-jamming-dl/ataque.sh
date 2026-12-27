@@ -10,7 +10,8 @@
 # A diferencia del terminal comprometido (un pico de subida en un solo
 # terminal), aqui la degradacion es ancha: afecta a los tres a la vez, y mas
 # al que menos margen tiene (UE3, el mas atenuado). La firma no es un salto de
-# caudal sino el retardo RLC y el volumen retransmitido subiendo en bloque.
+# caudal sino el retardo RLC y el volumen retransmitido subiendo en bloque, y
+# sobre todo la SINR cayendo (ver sinr.log).
 #
 # El nivel de ruido (segundo parametro) es la intensidad del ataque. Se barre
 # de mas a menos para trazar la curva de detectabilidad, buscando el punto en
@@ -123,6 +124,23 @@ if [ "$METRICAS_OK" = "1" ]; then
     sleep 3
 fi
 
+# --- Muestreo de SINR por terminal (la firma del jamming) -------------------
+# La SINR sale del log de la DU: lineas "rnti=0x46XX ... sinr=YY.YdB". Cada 5 s
+# tomamos la MEDIA de los valores recientes de cada terminal (la SINR por slot
+# es ruidosa; la media la suaviza). Una linea por terminal y muestra:
+# "epoch rnti media_sinr n_valores". Es el mismo muestreador que el del 08, pero
+# aqui la SINR SI debe caer durante el ataque: eso es lo que delata el jamming.
+( while :; do
+      ts=$(date +%s)
+      tail -400 logs/ran/du/du.log 2>/dev/null \
+          | grep -oE "rnti=0x46[0-9]+ .*sinr=[0-9.]+dB" \
+          | grep -oE "rnti=0x46[0-9]+|sinr=[0-9.]+dB" | paste - - \
+          | awk -v ts="$ts" '{v=$2; gsub(/[^0-9.]/,"",v); s[$1]+=v; c[$1]++}
+                             END{for(r in s) printf "%s %s %.1f %d\n", ts, r, s[r]/c[r], c[r]}'
+      sleep 5
+  done ) >> "$SESION_ABS/sinr.log" &
+SINR_PID=$!
+
 # --- Trafico de bajada: constante en los tres terminales --------------------
 echo ""
 echo ">> Arrancando trafico de bajada (${CAUDAL_DL} por terminal, toda la sesion)"
@@ -146,6 +164,9 @@ echo ">> FASE 3: fin del jamming, vuelta a la normalidad ($((DUR - FIN_ATAQUE)) 
 docker exec ue-broker sh -c "echo 0 > /tmp/jam_nivel"
 sleep $((DUR - FIN_ATAQUE + 5))
 ok "Trafico completado"
+
+# --- Parar muestreador de SINR ----------------------------------------------
+kill "$SINR_PID" 2>/dev/null
 
 # --- Recoger resultados -----------------------------------------------------
 for c in $UES; do
@@ -174,6 +195,11 @@ $C stop ue-simulado ue2 ue3 >/dev/null 2>&1
 sleep 8
 cp logs/ue/*.pcap logs/ran/du/du_mac.pcap logs/ran/cu_cp/*.pcap "$SESION/" 2>/dev/null
 
+# --- Resumen de SINR por terminal -------------------------------------------
+echo ""
+echo "----- SINR por terminal (debe caer en el ataque, sobre todo UE3) -----"
+awk '{s[$2]=$3; n[$2]++} END{for(r in s) printf "  %s  ultima %s dB  (%d muestras)\n", r, s[r], n[r]}' "$SESION/sinr.log" 2>/dev/null
+
 # --- Ficha ------------------------------------------------------------------
 cat > "$SESION/README.md" << FICHA
 # Sesion: jamming en la bajada
@@ -200,6 +226,17 @@ firma es el retardo RLC de bajada (DRB.RlcSduDelayDl) y el volumen retransmitido
 subiendo en los tres terminales a la vez durante el tramo central, con UE3 como
 el mas afectado. En niveles bajos el caudal apenas se mueve y solo el retardo lo
 delata: ese es el caso dificil para un umbral.
+
+Y ahora tambien la SINR (sinr.log): durante el ataque debe caer en los tres
+terminales, sobre todo en UE3. Esa caida es la firma mas directa del jamming y
+lo que lo separa del agotamiento del 08, donde la SINR se queda plana.
+
+## Ficheros
+
+- metricas.csv: KPM del RAN (caudal, retardo, volumen por terminal).
+- sinr.log: epoch, rnti, SINR media, numero de muestras. Una linea por terminal
+  cada 5 s. rnti 0x4601=UE1, 0x4602=UE2, 0x4603=UE3.
+- iperf_*.txt: trafico de fondo de cada terminal.
 
 ## Graficas
 
